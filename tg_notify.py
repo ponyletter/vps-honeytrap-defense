@@ -11,6 +11,7 @@ KNOWN_ATTACKERS = {
     "209.248.3.145":   ("🔴 高危历史入侵IP", "NL | 曾2715次root登录", "#已知攻击者 #高危"),
     "148.113.208.228": ("🔴 高危历史入侵IP", "OVH CA | 曾2239次root登录", "#已知攻击者 #高危"),
     "51.222.31.235":   ("🔴 高危历史入侵IP", "OVH EU | 曾1065次root登录", "#已知攻击者 #高危"),
+    "103.163.159.19": ("🟠 高频规律探测IP", "AS142126 缅甸 | CF Worker高频循环扫描", "#高频重复IP #疑似攻击者 #IP_103_163_159_19"),
     "199.47.242.104":  ("🟠 历史高频入侵IP", "NL | 曾601次root登录", "#已知攻击者 #历史入侵"),
     "107.173.182.252": ("🟠 历史异常公钥IP", "HostPapa US | 曾15次公钥登录", "#历史异常IP"),
     "45.61.188.134":   ("🟠 历史异常登录IP", "FranTech US | 曾4次root登录", "#历史异常IP"),
@@ -27,7 +28,9 @@ def now_str():
 def ip_tag(ip):
     return "#IP_" + ip.replace(".", "_").replace(":", "_")
 
+_IP_HIT_COUNTS = {}
 def classify_ip(ip):
+    _IP_HIT_COUNTS[ip] = _IP_HIT_COUNTS.get(ip, 0) + 1
     if ip in KNOWN_ATTACKERS:
         level, desc, tags = KNOWN_ATTACKERS[ip]
         return True, level, desc, f"{tags} {ip_tag(ip)}"

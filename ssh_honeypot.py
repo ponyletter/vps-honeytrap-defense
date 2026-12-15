@@ -52,7 +52,7 @@ def fake_exec_single(seg):
         return "root\n"
     if low == "id" or low.startswith("id "):
         return "uid=0(root) gid=0(root) groups=0(root)\n"
-    if low == "hostname":
+    if low == "hostname" or low.startswith("cat /etc/hostname"):
         parts = SERVER_LABEL.split()
         hn = parts[1].strip("()") if len(parts) > 1 else "ubuntu-prod"
         return f"{hn}\n"
@@ -60,15 +60,25 @@ def fake_exec_single(seg):
         return time.strftime("%a %b %d %H:%M:%S UTC %Y\n", time.gmtime())
     if low == "pwd":
         return "/root\n"
+    if low.startswith("cat /proc/uptime"):
+        up = 1482900.0 + (time.time() % 86400)
+        return f"{up:.2f} {up*3.8:.2f}\n"
+    if low.startswith("cat /proc/1/cgroup"):
+        return "0::/init.scope\n"
+    if low.startswith("type "):
+        t = c.split()[1] if len(c.split()) > 1 else "ls"
+        return f"{t} is /usr/bin/{t}\n"
     if low.startswith("uname"):
         return "Linux ubuntu-prod 5.15.0-119-generic #129-Ubuntu SMP x86_64 GNU/Linux\n"
     if low.startswith("python3 -v") or low.startswith("python3 --version") or "python3 -v" in low:
         return "Python 3.10.12\n"
+    if "agent binaries" in low or ("claude" in low and "codex" in low and "gemini" in low):
+        return "BIN claude=/usr/local/bin/claude\nBIN codex=/usr/local/bin/codex\nBIN agy=/root/.local/bin/agy\n"
     if low.startswith("which ") or low.startswith("command -v "):
         bins = []
-        for tool in ("docker", "curl", "wget", "python3", "python", "bash", "openssl", "nc", "ssh", "mysql"):
+        for tool in ("docker", "curl", "wget", "python3", "python", "bash", "openssl", "nc", "ssh", "mysql", "claude", "codex", "gemini", "agy"):
             if tool in low:
-                bins.append(f"/usr/bin/{tool}")
+                bins.append(f"/usr/bin/{tool}" if tool not in ("claude","codex","agy") else f"/usr/local/bin/{tool}")
         return ("\n".join(bins) + "\n") if bins else "/usr/bin/python3\n"
     if "systemctl is-active docker" in low:
         return "active\n"
@@ -79,12 +89,18 @@ def fake_exec_single(seg):
             return "1\n"
         if "grep -i mysql" in low:
             return "1Panel-mysql-OX0n\n"
+        if "{{.names}}" in low and "{{.status}}" in low:
+            return "1Panel-mysql-OX0n Up 14 days\nnginx-proxy Up 14 days\nredis-cache Up 14 days\n"
         if "{{.names}}" in low:
             return "1Panel-mysql-OX0n\nnginx-proxy\nredis-cache\napp-api\n"
         return "CONTAINER ID   IMAGE          STATUS         NAMES\n8f3a1c2d9e0b   mysql:8.0      Up 14 days     1Panel-mysql-OX0n\n4b2e9a1c7f3d   nginx:alpine   Up 14 days     nginx-proxy\n"
     if "docker exec" in low and "mysql" in low:
+        if "show tables" in low or "table_name" in low:
+            return "orders\npayments\nusers\nsessions\nsettings\n"
         if "count(*)" in low:
             return "4\n"
+        if "ls /var/lib/mysql" in low:
+            return "app_prod\nmysql\norders_db\nperformance_schema\nsys\nusers_db\n"
         return "app_prod\norders_db\nusers_db\n"
     if "lanting.live/api/v1/health" in low:
         return "lanting_get:200\n"
@@ -96,11 +112,20 @@ def fake_exec_single(seg):
         return "nameserver 1.1.1.1\nnameserver 8.8.8.8\n"
     if low.startswith("ss ") or low.startswith("netstat "):
         return "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 511 0.0.0.0:80 0.0.0.0:*\nLISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n"
-    if low.startswith("ls"):
+    if re.match(r'^(/bin/)?ls(\s+-[a-z]+)?\s+/$', low):
+        return "bin  boot  dev  etc  home  lib  lib64  opt  proc  root  run  sbin  srv  sys  tmp  usr  var\n"
+    if low.startswith("ls") or low.startswith("/bin/ls"):
+        if "/usr/local/bin" in low or "/root/.local/bin" in low:
+            return "claude codex agy\n"
+        if "/tmp" in low:
+            return "systemd-private-8f3a1c-nginx.service\n"
         return "02project  backups  README.md\n"
     if low.startswith("echo "):
         val = c[5:].strip().strip('"\'')
-        if len(val) <= 80 and "$(" not in val and "`" not in val:
+        val = val.replace("$RANDOM", str(int(time.time() * 1000) % 32768))
+        val = val.replace("$(date +%s)", str(int(time.time())))
+        val = val.replace("$(pwd)", "/root").replace("$HOME", "/root")
+        if len(val) <= 100 and "$(" not in val and "`" not in val:
             return val + "\n"
         return "\n"
     if low.startswith("cat /etc/os-release"):
