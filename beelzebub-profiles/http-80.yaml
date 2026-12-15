@@ -1,0 +1,22 @@
+apiVersion: "v1"
+protocol: "http"
+address: ":8080"
+description: "HTTP / SSRF / Proxy probe honeypot (Beelzebub profile)"
+commands:
+  - regex: "^/(proxy|redirect|relay|go|r/.*)$"
+    handler: '{"status":"ok","relayed":false,"note":"edge-trap"}'
+    headers:
+      - "Content-Type: application/json"
+      - "Server: nginx/1.18.0 (Ubuntu)"
+    statusCode: 200
+  - regex: "^/(.env|wp-login\.php|admin/config\.php|boaform/.*)$"
+    handler: "403 Forbidden"
+    headers:
+      - "Server: nginx/1.18.0 (Ubuntu)"
+    statusCode: 403
+  - regex: "^/.*$"
+    handler: "<html><head><title>Welcome to nginx!</title></head><body><h1>Welcome to nginx!</h1></body></html>"
+    headers:
+      - "Content-Type: text/html"
+      - "Server: nginx/1.18.0 (Ubuntu)"
+    statusCode: 200

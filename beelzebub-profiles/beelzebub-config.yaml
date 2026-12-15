@@ -1,0 +1,11 @@
+apiVersion: "v1"
+core:
+  logging:
+    debug: false
+    debugReportCaller: false
+    logDisableTimestamp: false
+    logsPath: "./logs"
+  tracings:
+    open-telemetry-tracing-enabled: false
+  beelzebub-cloud:
+    enabled: false

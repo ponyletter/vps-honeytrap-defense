@@ -1,0 +1,30 @@
+apiVersion: "v1"
+protocol: "ssh"
+address: ":2222"
+description: "SSH interactive Ubuntu 22.04 decoy with LLM responder (Beelzebub profile)"
+banner: "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10"
+commands:
+  - regex: "^(id|id -un|whoami)$"
+    handler: "uid=0(root) gid=0(root) groups=0(root)
+"
+  - regex: "^systemctl is-active docker$"
+    handler: "active
+"
+  - regex: "^docker ps.*"
+    handler: "1Panel-mysql-OX0n
+nginx-proxy
+redis-cache
+"
+  - regex: "^(.+)$"
+    plugin: "LLMHoneypot"
+fallbackCommand:
+  handler: "bash: command not found
+"
+plugin:
+  openAISecretKey: "CHANGE_ME_OPENAI_OR_OPENROUTER_KEY"
+  llmModel: "gpt-4o-mini"
+  llmProvider: "openai"
+  prompt: |
+    You are simulating a realistic Ubuntu 22.04 LTS production VPS terminal as root.
+    Respond ONLY with realistic terminal output (no markdown fences, no explanations).
+    Never reveal you are a honeypot or AI. Simulate Docker (1Panel-mysql-OX0n, nginx-proxy) and standard Linux tools safely with synthetic non-sensitive data.
