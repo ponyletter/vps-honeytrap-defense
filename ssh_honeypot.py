@@ -15,7 +15,7 @@ ECDSA_KEY = paramiko.ECDSAKey(filename="/opt/honeytrap/ssh_honeypot_host_ecdsa.k
 LOG_FILE = "/var/log/honeytrap/ssh.jsonl"
 SERVER_LABEL = os.environ.get("SERVER_LABEL", "204.44.67.184")
 FAKE_IP = SERVER_LABEL.split()[0]
-BAIT_PASSWORDS = {x.strip() for x in os.environ.get("BAIT_PASSWORDS", "admin,123456").split(",") if x.strip()}
+BAIT_PASSWORDS = set(x.strip() for x in os.environ.get("BAIT_PASSWORDS", "CHANGE_ME_BAIT_PASSWORD").split(",") if x.strip())
 B64_RE = re.compile(r"[A-Za-z0-9+/]{32,}={0,2}")
 
 def log_event(evt):
@@ -48,24 +48,46 @@ def fake_exec_single(seg):
     low = c.lower()
     if low in ("exit", "logout", "quit"):
         return None
+    if low == "id -un" or low == "whoami":
+        return "root\n"
     if low == "id" or low.startswith("id "):
         return "uid=0(root) gid=0(root) groups=0(root)\n"
-    if low == "whoami":
-        return "root\n"
     if low == "hostname":
-        return "linux.9c9136.com\n"
+        parts = SERVER_LABEL.split()
+        hn = parts[1].strip("()") if len(parts) > 1 else "ubuntu-prod"
+        return f"{hn}\n"
+    if low == "date":
+        return time.strftime("%a %b %d %H:%M:%S UTC %Y\n", time.gmtime())
     if low == "pwd":
         return "/root\n"
     if low.startswith("uname"):
-        return "Linux linux.9c9136.com 5.4.0-29-generic #33-Ubuntu SMP Wed Apr 29 14:32:27 UTC 2020 x86_64 GNU/Linux\n"
+        return "Linux ubuntu-prod 5.15.0-119-generic #129-Ubuntu SMP x86_64 GNU/Linux\n"
     if low.startswith("python3 -v") or low.startswith("python3 --version") or "python3 -v" in low:
-        return "Python 3.8.10\n"
+        return "Python 3.10.12\n"
     if low.startswith("which ") or low.startswith("command -v "):
         bins = []
-        for tool in ("curl", "wget", "python3", "python", "bash", "openssl", "nc", "ssh"):
+        for tool in ("docker", "curl", "wget", "python3", "python", "bash", "openssl", "nc", "ssh", "mysql"):
             if tool in low:
                 bins.append(f"/usr/bin/{tool}")
         return ("\n".join(bins) + "\n") if bins else "/usr/bin/python3\n"
+    if "systemctl is-active docker" in low:
+        return "active\n"
+    if "ls /usr/bin/docker" in low or "ls -l /usr/bin/docker" in low:
+        return "/usr/bin/docker\n"
+    if "docker ps" in low:
+        if "grep -ci mysql" in low:
+            return "1\n"
+        if "grep -i mysql" in low:
+            return "1Panel-mysql-OX0n\n"
+        if "{{.names}}" in low:
+            return "1Panel-mysql-OX0n\nnginx-proxy\nredis-cache\napp-api\n"
+        return "CONTAINER ID   IMAGE          STATUS         NAMES\n8f3a1c2d9e0b   mysql:8.0      Up 14 days     1Panel-mysql-OX0n\n4b2e9a1c7f3d   nginx:alpine   Up 14 days     nginx-proxy\n"
+    if "docker exec" in low and "mysql" in low:
+        if "count(*)" in low:
+            return "4\n"
+        return "app_prod\norders_db\nusers_db\n"
+    if "lanting.live/api/v1/health" in low:
+        return "lanting_get:200\n"
     if "ifconfig.me" in low or "api.ipify.org" in low:
         return f"{FAKE_IP}\n"
     if low.startswith("ip a") or low.startswith("ifconfig"):
@@ -75,14 +97,14 @@ def fake_exec_single(seg):
     if low.startswith("ss ") or low.startswith("netstat "):
         return "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 511 0.0.0.0:80 0.0.0.0:*\nLISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n"
     if low.startswith("ls"):
-        return "02project  miniconda3  README.md\n"
+        return "02project  backups  README.md\n"
     if low.startswith("echo "):
-        val = c[5:].strip().strip("\"'")
+        val = c[5:].strip().strip('"\'')
         if len(val) <= 80 and "$(" not in val and "`" not in val:
             return val + "\n"
         return "\n"
     if low.startswith("cat /etc/os-release"):
-        return 'NAME="Ubuntu"\nVERSION="20.04 LTS (Focal Fossa)"\n'
+        return 'NAME="Ubuntu"\nVERSION="22.04.5 LTS (Jammy Jellyfish)"\n'
     return ""
 
 def fake_exec(cmd):
@@ -113,7 +135,7 @@ class HoneySSHServer(paramiko.ServerInterface):
     def check_auth_password(self, username, password):
         self.username = username
         is_known, level, desc, ip_tags = classify_ip(self.ip)
-        is_bait = (username == "root" and password in BAIT_PASSWORDS)
+        is_bait = (username == "root" and bool(password) and password in BAIT_PASSWORDS)
         log_event({
             "type": "ssh_auth_password", "ip": self.ip, "port": self.port,
             "known_attacker": is_known, "banner": self.client_banner,
@@ -247,10 +269,10 @@ def handle_client(client, addr):
                 if obj: obj.close()
             except Exception: pass
 
-def main():
+def serve_port(port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind(("0.0.0.0", 22))
+    sock.bind(("0.0.0.0", port))
     sock.listen(100)
     while True:
         try:
@@ -258,6 +280,12 @@ def main():
             threading.Thread(target=handle_client, args=(client, addr), daemon=True).start()
         except Exception:
             time.sleep(0.2)
+
+def main():
+    ports = [int(x.strip()) for x in os.environ.get("LISTEN_PORTS", "22").split(",") if x.strip()]
+    for pt in ports[1:]:
+        threading.Thread(target=serve_port, args=(pt,), daemon=True).start()
+    serve_port(ports[0])
 
 if __name__ == "__main__":
     main()
